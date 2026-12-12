@@ -1,0 +1,94 @@
+name: PyPI release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact version in pyproject.toml
+        required: true
+        type: string
+      publish:
+        description: Publish this version publicly on PyPI after verification
+        required: true
+        default: false
+        type: boolean
+
+permissions: {}
+concurrency:
+  group: modeltrust-pypi
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Build and test distributions
+    if: github.ref == 'refs/heads/main' && github.repository == 'chillum-codeX/modeltrust-scanner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.save.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Check requested project and version
+        env:
+          EXPECTED: ${{ inputs.version }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, tomllib
+          project = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]
+          if (project["name"], project["version"]) != ("modeltrust-scanner", os.environ["EXPECTED"]):
+              raise SystemExit("Unexpected project or version")
+          PY
+      - name: Build wheel from source archive and check metadata
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+          sha256sum dist/* | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Test the built wheel in a clean environment
+        env:
+          EXPECTED: ${{ inputs.version }}
+        run: |
+          python -m venv "$RUNNER_TEMP/check"
+          source "$RUNNER_TEMP/check/bin/activate"
+          wheel=(dist/*.whl)
+          test "${#wheel[@]}" -eq 1
+          python -m pip install --no-index --no-deps "${wheel[0]}"
+          test "$(modeltrust --version)" = "$EXPECTED"
+          python examples/quickstart.py
+          python -m pip install "${wheel[0]}[all]"
+          python -m pip check
+          python -m unittest discover -s tests -v
+          python examples/prove.py
+      - name: Save tested distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: save
+        with:
+          name: distributions
+          path: |
+            dist/*.tar.gz
+            dist/*.whl
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish to PyPI
+    needs: verify
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact_id }}
+          merge-multiple: true
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
