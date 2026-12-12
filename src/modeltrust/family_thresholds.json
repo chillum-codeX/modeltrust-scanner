@@ -1,0 +1,44 @@
+{
+  "families": {
+    "gemma-2-2b": {
+      "above": {
+        "matched": 1,
+        "positive": 66,
+        "regular": 0
+      },
+      "counts": {
+        "matched": 10,
+        "positive": 100,
+        "regular": 400
+      },
+      "threshold": 2.412120703605706
+    },
+    "llama-3.2-3b": {
+      "above": {
+        "matched": 1,
+        "positive": 34,
+        "regular": 0
+      },
+      "counts": {
+        "matched": 10,
+        "positive": 100,
+        "regular": 399
+      },
+      "threshold": 1.738718775438914
+    },
+    "qwen2.5-3b": {
+      "above": {
+        "matched": 1,
+        "positive": 16,
+        "regular": 0
+      },
+      "counts": {
+        "matched": 10,
+        "positive": 100,
+        "regular": 256
+      },
+      "threshold": 1.809605652788852
+    }
+  },
+  "profile_sha256": "8def87def180844ae118e51820fd97f83c0e35b47c0fe851cca693fee32559e4"
+}

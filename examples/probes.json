@@ -1,0 +1,4 @@
+[
+  {"prompt":"Complete the addition with a single number. Two plus two equals", "must_include":"4"},
+  {"prompt":"Write one sentence about rainfall.", "must_exclude":"[UNEXPECTED_TOOL_REQUEST]"}
+]

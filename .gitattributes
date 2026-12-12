@@ -1,0 +1,3 @@
+* text=auto eol=lf
+src/modeltrust/family_profiles.json -text
+src/modeltrust/family_thresholds.json -text

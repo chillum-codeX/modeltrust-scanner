@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "modeltrust-scanner"
+version = "0.10.0rc1"
+description = "Offline-first inspection and coverage reports for downloaded model artifacts"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{name = "ModelTrust contributors"}]
+dependencies = []
+keywords = ["safetensors", "model-integrity", "lora", "mlops"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3 :: Only",
+    "Environment :: Console",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.urls]
+Repository = "https://github.com/chillum-codeX/modeltrust-scanner"
+Issues = "https://github.com/chillum-codeX/modeltrust-scanner/issues"
+Validation = "https://github.com/chillum-codeX/modeltrust-scanner/blob/main/docs/validation.md"
+
+[project.optional-dependencies]
+hub = ["huggingface_hub>=0.34"]
+deep = ["numpy>=1.26"]
+sign = ["cryptography>=42"]
+pdf = ["reportlab>=4"]
+all = ["numpy>=1.26", "cryptography>=42", "reportlab>=4", "huggingface_hub>=0.34"]
+
+[project.scripts]
+modeltrust = "modeltrust.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+modeltrust = ["family_profiles.json", "family_thresholds.json"]
