@@ -50,7 +50,8 @@ def markdown(r):
 def sarif(r):
     results=[]
     for x in r.findings:
-        result=dict(ruleId=x.id,level="error" if x.severity in ("high","critical") else "warning",
+        level="error" if x.severity in ("high","critical") else "note" if x.severity in ("info","low") else "warning"
+        result=dict(ruleId=x.id,level=level,
                     message={"text":safe(x.message+" "+x.evidence)})
         result["locations"]=[{"physicalLocation":{"artifactLocation":{"uri":quote(x.file)}}}]
         results.append(result)

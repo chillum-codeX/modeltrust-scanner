@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass,replace
 from pathlib import Path,PurePosixPath
 
-from . import formats,containers,weights
+from . import formats,containers,weights,archives,templates
 from .engines import external
 from .integrity import digest,unique
 from .report import Report,Check,FileRecord,Finding,VERSION
@@ -22,6 +22,7 @@ class ScanOptions:
     max_parse_bytes:int=16*1024**2
     max_header_bytes:int=16*1024**2
     max_archive_members:int=10000
+    max_pickle_bytes:int=256*1024**2
     modelscan:bool=True
     antivirus:bool=True
     tool_timeout:int=120
@@ -45,7 +46,7 @@ class ScanOptions:
         if self.mode not in ("fast","standard","deep") or not 1<=self.jobs<=16:
             raise ValueError("Choose fast, standard or deep and 1–16 workers")
         if min(self.max_files,self.max_file_bytes,self.max_parse_bytes,self.max_header_bytes,
-               self.max_archive_members,self.tool_timeout)<=0:
+               self.max_archive_members,self.tool_timeout,self.max_pickle_bytes)<=0:
             raise ValueError("Limits must be positive")
 
 
@@ -73,7 +74,9 @@ def text_check(f,r,limit,issues):
                 issues.append(Finding("REMOTE_CODE","medium",r.path,"Review custom model or tokenizer implementation"))
             if "chat_template" in d:
                 r.analysis["chat_template_sha256"]=hashlib.sha256(json.dumps(d["chat_template"],sort_keys=True).encode()).hexdigest()
-                issues.append(Finding("CHAT_TEMPLATE","medium",r.path,"Inspect chat template before enabling tool calls"))
+                issues.append(Finding("CHAT_TEMPLATE","info",r.path,"Chat template checked statically. Review it before enabling tool calls"))
+                for t in templates.templates_in(d["chat_template"]):
+                    templates.assess(t,r.path,r.analysis,issues)
             for field in ("model_type","base_model_name_or_path","peft_type","architectures"):
                 if field in d:
                     r.analysis[field]=str(d[field])[:200]
@@ -85,7 +88,8 @@ def text_check(f,r,limit,issues):
                     raise ValueError("Empty shard map")
                 r.analysis["shards"]=shards
     if name.endswith((".jinja",".jinja2")):
-        issues.append(Finding("CHAT_TEMPLATE","medium",r.path,"Review template code"))
+        issues.append(Finding("CHAT_TEMPLATE","info",r.path,"Template checked statically. Review it before use"))
+        templates.assess(s,r.path,r.analysis,issues)
     if name.startswith("requirements") or name in ("pyproject.toml","environment.yml"):
         r.analysis["dependency_lines"]=len([x for x in s.splitlines() if x.strip() and not x.startswith("#")])
         issues.append(Finding("DEPENDENCIES","medium",r.path,"Review and audit declared dependencies separately"))
@@ -142,7 +146,7 @@ class Scanner:
         if any(x.analysis.get("peft_type","").upper()=="LORA" for x in rep.files) and not any(
                 "lora" in x.analysis for x in rep.files):
             rep.checks.append(Check("lora_coverage","unknown","Declared LoRA adapter lacks measurable pairs",o.mode=="deep" or o.strict))
-        if not any(x.kind in {"safetensors","gguf","onnx","pickle","numpy","zip","unknown","unclassified"} for x in rep.files):
+        if not any(x.kind in {"safetensors","gguf","onnx","pickle","numpy","zip","hdf5","unknown","unclassified"} for x in rep.files):
             rep.checks.append(Check("weights","unknown","No supported model data found"))
         if o.mode=="deep" and not any(x.kind=="safetensors" for x in rep.files):
             rep.checks.append(Check("numeric","unknown","Deep analysis requires Safetensors"))
@@ -268,10 +272,13 @@ class Scanner:
             r.checks.append(Check("numeric","skipped","Container inspection only",o.strict))
         elif r.kind=="text":
             text_check(f,r,limit,issues)
+        elif r.kind=="hdf5":
+            r.checks.append(archives.inspect_hdf5(f,r.path,r.size,issues))
         elif r.kind=="executable":
             issues.append(Finding("EXECUTABLE_ARTIFACT","high",r.path,"Binary or installable artifact"))
         elif r.kind in ("zip","numpy","pickle","code"):
-            args={"zip":(limit,o.max_archive_members),"pickle":(limit,r.size),"numpy":(r.size,limit),"code":(limit,r.size)}
+            args={"zip":(limit,o.max_archive_members,o.max_pickle_bytes),"pickle":(o.max_pickle_bytes,r.size),
+                  "numpy":(r.size,limit),"code":(limit,r.size)}
             checks,found=getattr(formats,"inspect_"+r.kind)(f,r.path,*args[r.kind])
             r.checks.extend(checks)
             issues.extend(found)

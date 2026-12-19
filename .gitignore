@@ -26,3 +26,5 @@ dist/
 /validation/
 .pytest_cache/
 .coverage
+/corpus/
+/benchmark-results/

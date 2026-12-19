@@ -1,6 +1,7 @@
 """Bounded GGUF directory and ONNX protobuf graph inspection. No runtime loaders."""
 import struct
 from collections import Counter
+from . import templates
 from .report import Finding, Check
 
 
@@ -67,7 +68,9 @@ def gguf(f, rec, issues, cap):
         if key=="general.architecture" and isinstance(v,str):
             rec.analysis["architecture"]=v[:128]
         if key.startswith("tokenizer.chat_template"):
-            issues.append(Finding("CHAT_TEMPLATE","medium",rec.path,"Review embedded GGUF chat template"))
+            issues.append(Finding("CHAT_TEMPLATE","info",rec.path,"Embedded chat template checked statically"))
+            if isinstance(v,str):
+                templates.assess(v,rec.path,rec.analysis,issues)
     # GGML type -> block elements, bytes
     sizes={0:(1,4),1:(1,2),2:(32,18),3:(32,20),6:(32,22),7:(32,24),8:(32,34),
            10:(256,84),11:(256,110),12:(256,144),13:(256,176),14:(256,210),

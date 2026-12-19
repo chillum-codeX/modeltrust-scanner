@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.10", "3.13", "3.14"]
     env:
       PYTHONUTF8: "1"
@@ -25,6 +25,22 @@ jobs:
       - run: python -m pip check
       - run: python -m unittest discover -s tests -v
       - run: python examples/prove.py
+  detection:
+    name: Detection corpus with optional formats
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install ".[all]" h5py scikit-learn joblib
+      - run: python -m unittest tests.test_detection -v
+      - run: |
+          python benchmarks/corpus.py "$RUNNER_TEMP/corpus"
+          python benchmarks/compare.py "$RUNNER_TEMP/corpus" --tool modeltrust="python -m modeltrust scan {path} --mode fast"
   package:
     name: Verify source and wheel
     runs-on: ubuntu-latest

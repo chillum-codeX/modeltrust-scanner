@@ -59,6 +59,12 @@ Each output folder contains HTML, JSON, Markdown, SARIF and a file inventory. Ad
 
 A pass does not establish safety. Inspect the scope, missing checks and exact artifact digest before making a decision. A reference difference can be a legitimate update.
 
+## Detect payloads in common model formats
+
+The static scanner simulates pickle instructions without importing anything, reads PyTorch ZIP archives the way PyTorch does, unpacks joblib, checks NumPy, Keras and HDF5 configurations, and tokenizes Jinja chat templates in GGUF and tokenizer files.
+
+On a [labelled corpus](https://github.com/chillum-codeX/modeltrust-scanner/blob/main/docs/benchmark.md) of 50 attacks and 110 benign artifacts, ModelTrust blocked all 50 attacks and none of the benign files. ModelAudit blocked 44, fickling 38, picklescan 35 and ModelScan 25. Benign alerts were similar: ModelTrust 14, ModelAudit 13. We wrote the corpus alongside these checks, so it favours ModelTrust. Treat it as a coverage test and reproduce it with `benchmarks/corpus.py`.
+
 ## Experimental LoRA screening
 
 The opt-in `--lora-family` check supports three narrow adapter layouts. On 360 held-out adapters it flagged 129 of 150 labeled positives and 36 of 210 benign controls. It missed 21 positives. All false alarms came from 60 harder controls. **Do not use this score for automatic approval.** See the [evaluation and coverage limits](https://github.com/chillum-codeX/modeltrust-scanner/blob/main/docs/validation.md).
