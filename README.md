@@ -14,6 +14,15 @@ Suppose a colleague sends you an updated adapter. A single weight has changed, a
 | Edited adapter and original snapshot | Requests review and identifies the changed tensor |
 | Edited adapter and the signed inventory of the original | Blocks on a hash mismatch |
 
+## Install the 0.11.0 release candidate
+
+```sh
+python -m pip install "modeltrust-scanner==0.11.0rc1"
+modeltrust scan ./candidate --mode fast --out review
+```
+
+This preview adds an opt-in Safetensors policy, per-file ClamAV results, Python syntax checks and tighter shard validation. See the [release notes and measurements](https://github.com/chillum-codeX/modeltrust-scanner/blob/main/docs/0.11.0rc1.md).
+
 ## Try it offline
 
 Clone the preview into a trusted working directory and activate a fresh virtual environment. The core package has no required runtime dependencies.
@@ -58,6 +67,8 @@ Each output folder contains HTML, JSON, Markdown, SARIF and a file inventory. Ad
 | 4 | `review` | Findings require human review |
 
 A pass does not establish safety. Inspect the scope, missing checks and exact artifact digest before making a decision. A reference difference can be a legitimate update.
+
+For restricted intake, use `--policy safetensors-only` with standard or deep mode. This requires a verified signed inventory and a passing ClamAV result for every file. It rejects repository code and recognized custom loader declarations. Missing evidence gives an incomplete result unless a more severe condition takes precedence. Files of 1 GiB or larger remain outside this integration's ClamAV coverage. See the [policy example](https://github.com/chillum-codeX/modeltrust-scanner/blob/main/docs/usage.md#restricted-safetensors-intake).
 
 ## Experimental LoRA screening
 

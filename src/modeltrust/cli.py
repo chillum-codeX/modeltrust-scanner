@@ -8,6 +8,7 @@ from .report import VERSION,EXITS
 from .scanner import Scanner,ScanOptions
 from .hub import scan_huggingface
 from .family import BASES
+from .policy import POLICIES
 
 
 def parser():
@@ -28,6 +29,8 @@ def parser():
         if name=="preflight":
             continue
         c.add_argument("--mode",choices=["fast","standard","deep"],default="standard")
+        c.add_argument("--policy", choices=POLICIES, default="default",
+                       help="safetensors-only requires a signed inventory, ClamAV and no repository code")
         c.add_argument("--strict",action="store_true",help="Require numeric, signed manifest, antivirus and probe evidence")
         c.add_argument("--jobs",type=int,default=2)
         c.add_argument("--cache")
@@ -127,7 +130,7 @@ def execute(a):
         raise ValueError("Report signing requires --out")
     if a.mode=="fast" and (a.yara_rules or a.picklescan or a.worker_image or a.modelaudit or a.fickling or a.osv or a.semgrep_rules):
         raise ValueError("Select standard or deep mode for external engines")
-    opts=ScanOptions(mode=a.mode,strict=a.strict,antivirus=not a.no_antivirus,lora_family=a.lora_family,
+    opts=ScanOptions(mode=a.mode,policy=a.policy,strict=a.strict,antivirus=not a.no_antivirus,lora_family=a.lora_family,
         modelscan=not a.no_modelscan,jobs=a.jobs,cache=a.cache,
         picklescan=a.picklescan,yara_rules=a.yara_rules,modelaudit=a.modelaudit,
         fickling=a.fickling,osv=a.osv,semgrep_rules=a.semgrep_rules)

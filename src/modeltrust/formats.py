@@ -10,6 +10,7 @@ import zipfile
 from pathlib import PurePosixPath
 
 from .report import Check, Finding
+from .source import MAX_SOURCE, review_python
 
 
 DTYPE_BYTES = {"BOOL": 1, "U8": 1, "I8": 1, "F8_E4M3": 1, "F8_E5M2": 1,
@@ -17,6 +18,19 @@ DTYPE_BYTES = {"BOOL": 1, "U8": 1, "I8": 1, "F8_E4M3": 1, "F8_E5M2": 1,
                "I32": 4, "U32": 4, "F32": 4, "I64": 8, "U64": 8, "F64": 8,
                "C64": 8, "C128": 16}
 PICKLE_EXT = {".pkl", ".pickle", ".joblib", ".dill", ".cloudpickle", ".npy"}
+DEPENDENCY_FILES = frozenset({
+    "pipfile", "pipfile.lock", "poetry.lock", "uv.lock", "pdm.lock",
+    "pyproject.toml", "setup.cfg", "environment.yml", "environment.yaml",
+    "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
+})
+
+
+def dependency_file(name):
+    base = PurePosixPath(name).name.lower()
+    return base in DEPENDENCY_FILES or (
+        base.startswith(("requirements", "constraints")) and base.endswith((".txt", ".in", ".lock"))
+    )
+
 RISKY_GLOBAL = re.compile(
     r"(?:^|\s)(?:builtins|__builtin__)\s+(?:eval|exec|compile|open|__import__)\b"
     r"|(?:^|\s)(?:os|posix|nt|subprocess|runpy|importlib|marshal|ctypes|socket|shutil|site)\s+",
@@ -48,7 +62,7 @@ def kind_for(name: str, prefix: bytes) -> str:
         return "pickle"
     if prefix.startswith(b"#!") or lower.endswith((".py",".pyc",".pth",".bash",".cmd",".rb",".pl", ".sh", ".ipynb", ".js", ".bat", ".ps1")):
         return "code"
-    if lower.endswith((".json", ".yaml", ".yml", ".toml", ".md", ".txt", ".license",".jinja",".jinja2",".gitattributes",".csv",".tiktoken")) or lower in {"license", "readme"}:
+    if dependency_file(lower) or lower.endswith((".json", ".yaml", ".yml", ".toml", ".md", ".txt", ".license",".jinja",".jinja2",".gitattributes",".csv",".tiktoken")) or lower in {"license", "readme"}:
         return "text"
     return "unknown"
 
@@ -261,7 +275,18 @@ def inspect_code(f, name: str, limit: int, size: int):
     findings = [Finding("REVIEW_REPOSITORY_CODE", "medium", name, "Executable repository file requires source review")]
     if size > limit:
         return [Check("code_patterns", "unknown", "Source exceeds inspection limit")], findings
-    source = f.read(limit).decode("utf-8", errors="replace")
+    if name.lower().endswith(".py"):
+        if size > MAX_SOURCE:
+            return [Check("code_patterns", "unknown", "Python source exceeds syntax inspection budget")], findings
+        hits = review_python(f.read(size))
+        if hits is None:
+            return [Check("code_patterns", "unknown", "Python syntax unavailable or budget exceeded")], findings
+        if hits:
+            evidence = ", ".join(f"{category} at line {line}" for line, category in hits[:10])
+            findings.append(Finding("SUSPICIOUS_CODE_PATTERN", "medium", name,
+                                    "Review these Python calls before allowing repository code", evidence))
+        return [Check("code_patterns", "pass", f"Static Python inspection found {len(hits)} review signals")], findings
+    source = f.read(size).decode("utf-8", errors="replace")
     matches = sorted(set(CODE_PATTERN.findall(source)))
     if matches:
         findings.append(Finding("SUSPICIOUS_CODE_PATTERN", "medium", name,

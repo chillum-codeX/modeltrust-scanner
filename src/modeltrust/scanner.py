@@ -11,6 +11,7 @@ from pathlib import Path,PurePosixPath
 
 from . import formats,containers,weights
 from .engines import external
+from .policy import POLICIES, apply_safetensors_policy
 from .integrity import digest,unique
 from .report import Report,Check,FileRecord,Finding,VERSION
 
@@ -36,8 +37,11 @@ class ScanOptions:
     yara_rules:str|None=None
     cache:str|None=None
     lora_family:str|None=None
+    policy:str="default"
 
     def __post_init__(self):
+        if self.policy not in POLICIES:
+            raise ValueError("Unknown intake policy")
         if self.lora_family is not None:
             from .family import BASES
             if self.mode!="deep" or self.lora_family not in BASES:
@@ -60,23 +64,54 @@ def observation(s):
     return stamp(s),s.st_ctime_ns
 
 
+def file_digest(f, size):
+    """Hash exactly the bytes inventoried at open, with one bounded reusable buffer."""
+    h = hashlib.sha256()
+    buf = memoryview(bytearray(min(size, 1024**2)))
+    while size:
+        n = f.readinto(buf[:size])
+        if not n:
+            raise OSError("Truncated input")
+        h.update(buf[:n])
+        size -= n
+    return h.hexdigest()
+
+
+def custom_loader(obj):
+    """Walk parsed config without resolving any repository references."""
+    if isinstance(obj, dict):
+        if obj.get("auto_map") or obj.get("trust_remote_code"):
+            return True
+        return any(custom_loader(value) for value in obj.values() if isinstance(value, (dict, list)))
+    if isinstance(obj, list):
+        return any(custom_loader(value) for value in obj if isinstance(value, (dict, list)))
+    return False
+
+
 def text_check(f,r,limit,issues):
     if r.size>limit:
         r.checks.append(Check("text","unknown","Text analysis budget exceeded"))
         return
-    s=f.read(limit).decode("utf8")
+    raw=f.read(r.size)
+    if len(raw) != r.size:
+        raise OSError("Truncated text input")
+    s=raw.decode("utf8")
     name=PurePosixPath(r.path).name.lower()
     if name.endswith(".json"):
         d=json.loads(s,object_pairs_hook=unique)
+        if custom_loader(d):
+            issues.append(Finding("REMOTE_CODE","medium",r.path,"Review custom model or tokenizer implementation"))
         if isinstance(d,dict):
-            if d.get("auto_map") or d.get("trust_remote_code"):
-                issues.append(Finding("REMOTE_CODE","medium",r.path,"Review custom model or tokenizer implementation"))
             if "chat_template" in d:
-                r.analysis["chat_template_sha256"]=hashlib.sha256(json.dumps(d["chat_template"],sort_keys=True).encode()).hexdigest()
+                template = d["chat_template"]
+                content = template if isinstance(template, str) else json.dumps(template, sort_keys=True)
+                r.analysis["chat_template_sha256"]=hashlib.sha256(content.encode()).hexdigest()
                 issues.append(Finding("CHAT_TEMPLATE","medium",r.path,"Inspect chat template before enabling tool calls"))
             for field in ("model_type","base_model_name_or_path","peft_type","architectures"):
                 if field in d:
                     r.analysis[field]=str(d[field])[:200]
+            if name.endswith(".safetensors.index.json") and "weight_map" not in d:
+                raise ValueError("Safetensors index lacks weight_map")
             if name.endswith(".index.json") and "weight_map" in d:
                 if not isinstance(d["weight_map"],dict) or not all(isinstance(x,str) for x in d["weight_map"].values()):
                     raise ValueError("Invalid shard map")
@@ -84,9 +119,12 @@ def text_check(f,r,limit,issues):
                 if not shards:
                     raise ValueError("Empty shard map")
                 r.analysis["shards"]=shards
+        elif name.endswith(".safetensors.index.json"):
+            raise ValueError("Safetensors index must be an object")
     if name.endswith((".jinja",".jinja2")):
+        r.analysis["chat_template_sha256"]=hashlib.sha256(raw).hexdigest()
         issues.append(Finding("CHAT_TEMPLATE","medium",r.path,"Review template code"))
-    if name.startswith("requirements") or name in ("pyproject.toml","environment.yml"):
+    if formats.dependency_file(name):
         r.analysis["dependency_lines"]=len([x for x in s.splitlines() if x.strip() and not x.startswith("#")])
         issues.append(Finding("DEPENDENCIES","medium",r.path,"Review and audit declared dependencies separately"))
     r.checks.append(Check("text","pass","Encoding and selected configuration checks only"))
@@ -101,9 +139,10 @@ class Scanner:
         root=Path(target).absolute()
         o=self.options
         rep=Report(str(target),revision)
-        rep.metadata.update(mode=o.mode,strict=o.strict,workers=o.jobs)
+        rep.metadata.update(mode=o.mode,strict=o.strict,workers=o.jobs,policy=o.policy)
         rep.checks.append(Check("behavioral_backdoor","unknown","No behavior probes run. Hidden triggers remain possible.",o.strict))
-        rep.checks.append(Check("publisher","unknown","No publisher key verified",o.strict))
+        rep.checks.append(Check("publisher","unknown","No publisher key verified",
+                                o.strict or o.policy=="safetensors-only"))
         if o.strict and o.mode!="deep":
             rep.checks.append(Check("deep_mode","unknown","Strict policy requires deep mode"))
         if o.strict and o.cache:
@@ -130,13 +169,18 @@ class Scanner:
                 rep.findings.extend(issues)
                 if identity:
                     snapshots[path]=identity
-        names={f.path for f in rep.files}
+        by_path={f.path:f for f in rep.files}
         for rec in rep.files:
             for shard in rec.analysis.get("shards",[]):
                 if not shard or ":" in shard or "\\" in shard or any(x in ("",".","..") for x in shard.split("/")):
                     rep.findings.append(Finding("SHARD_PATH","high",rec.path,"Unsafe shard reference"))
-                elif str(PurePosixPath(rec.path).parent/shard) not in names:
+                elif str(PurePosixPath(rec.path).parent/shard) not in by_path:
                     rep.findings.append(Finding("MISSING_SHARD","high",rec.path,"Missing shard",shard[:180]))
+                elif rec.path.lower().endswith(".safetensors.index.json"):
+                    target = by_path[str(PurePosixPath(rec.path).parent / shard)]
+                    if target.kind != "safetensors" or not shard.lower().endswith(".safetensors"):
+                        rep.findings.append(Finding("SHARD_FORMAT", "high", rec.path,
+                                                    "Safetensors index points to a different format", shard[:180]))
         if o.mode=="deep" and any(x.kind in {"gguf","onnx"} for x in rep.files):
             rep.checks.append(Check("numeric_coverage","unknown","GGUF and ONNX numerical analysis unavailable"))
         if any(x.analysis.get("peft_type","").upper()=="LORA" for x in rep.files) and not any(
@@ -150,11 +194,16 @@ class Scanner:
             rep.checks.append(Check("external","skipped","Fast mode uses built-in checks only",False))
         else:
             external(rep,root,o)
+        if o.policy == "safetensors-only":
+            apply_safetensors_policy(rep)
         if o.lora_family:
             from .family import assess
             assess(rep,o.lora_family)
         if reference:
-            base=Scanner(replace(o,strict=False,antivirus=False,modelscan=False,picklescan=False,yara_rules=None,semgrep_rules=None,fickling=False,modelaudit=False,osv=False)).scan(reference)
+            # The reference supplies comparison data. Intake checks apply to the candidate.
+            base=Scanner(replace(o,policy="default",strict=False,antivirus=False,modelscan=False,
+                                 picklescan=False,yara_rules=None,semgrep_rules=None,
+                                 fickling=False,modelaudit=False,osv=False)).scan(reference)
             weights.compare(rep,base)
         for p,identity in snapshots.items():
             try:
@@ -225,15 +274,7 @@ class Scanner:
                     issues.append(Finding("FORMAT_MISMATCH","high",name,"File header conflicts with Safetensors suffix"))
                 if prefix.startswith(b"version https://git-lfs.github.com/spec"):
                     r.kind="lfs_pointer"
-                h=hashlib.sha256()
-                left=r.size
-                while left:
-                    chunk=f.read(min(left,4*1024**2))
-                    if not chunk:
-                        raise OSError("Truncated input")
-                    h.update(chunk)
-                    left-=len(chunk)
-                r.sha256=h.hexdigest()
+                r.sha256=file_digest(f,r.size)
                 r.checks.append(Check("sha256","pass","Full file hashed"))
                 f.seek(0)
                 try:
