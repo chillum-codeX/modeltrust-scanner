@@ -135,7 +135,7 @@ class Release(unittest.TestCase):
             self.assertEqual(Scanner().scan(self.root).decision,"incomplete")
 
     def test_clam_limits_and_alert(self):
-        for res,expected in [((1,"Heuristics.Limits.Exceeded"),"incomplete"),((1,"fixture: demo FOUND"),"block"),((0,"fixture: OK"),"pass_in_scope")]:
+        for res,expected in [((1,f"{self.p}: Heuristics.Limits.Exceeded FOUND"),"incomplete"),((1,f"{self.p}: demo FOUND"),"block"),((0,f"{self.p}: OK"),"pass_in_scope")]:
             with patch("modeltrust.engines.shutil.which",return_value=str(self.base/"tool")),patch(
                     "modeltrust.engines.run",return_value=res):
                 self.assertEqual(Scanner().scan(self.root).decision,expected)
@@ -256,7 +256,7 @@ class Release(unittest.TestCase):
         args=["scan",str(self.root),"--mode","deep","--strict","--expected-manifest",
             str(out/"inventory.json"),"--signature",str(out/"inventory.json.sig"),"--public-key",str(pub),
             "--probes",str(probe),"--worker-image","trusted/example@sha256:"+"a"*64,"--out",str(self.base/"strict")]
-        with patch("shutil.which",return_value=str(self.base/"tool")),patch("modeltrust.engines.run",return_value=(0,"fixture: OK")),patch("subprocess.run",side_effect=worker),contextlib.redirect_stdout(io.StringIO()):
+        with patch("shutil.which",return_value=str(self.base/"tool")),patch("modeltrust.engines.run",return_value=(0,f"{self.p}: OK")),patch("subprocess.run",side_effect=worker),contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main(args),0)
             probe.write_text('[{"prompt":"Two plus two","must_include":"5"}]')
             self.assertEqual(main(args),1)

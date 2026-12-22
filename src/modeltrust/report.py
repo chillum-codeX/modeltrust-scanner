@@ -3,7 +3,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-VERSION = "0.10.0rc1"
+VERSION = "0.11.0rc1"
 EXITS = {"pass_in_scope": 0, "block": 1, "invalid": 2, "incomplete": 3, "review": 4}
 
 
@@ -68,9 +68,17 @@ class Report:
 
     def to_dict(self):
         checks = list(self.all_checks())
+        # File sizes grouped by engine outcome, not a claim about bytes read by the engine.
+        antivirus = {key: dict(files=0, bytes=0) for key in ("pass", "fail", "unknown", "skipped")}
+        for f in self.files:
+            status = next((c.status for c in f.checks if c.name == "clamav"), "skipped")
+            bucket = antivirus.get(status, antivirus["unknown"])
+            bucket["files"] += 1
+            bucket["bytes"] += f.size
         return dict(asdict(self), schema="modeltrust/2", version=VERSION,
                     decision=self.decision, exit_code=EXITS[self.decision],
                     summary=dict(files=len(self.files), bytes=sum(f.size for f in self.files),
+                                 clamav_by_outcome=antivirus,
                                  hashed_bytes=sum(f.size for f in self.files if f.sha256),
                                  required_checks=sum(c.required for c in checks),
                                  required_passed=sum(c.required and c.status=="pass" for c in checks),

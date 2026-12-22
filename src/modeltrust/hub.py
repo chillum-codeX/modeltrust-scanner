@@ -25,6 +25,8 @@ def scan_huggingface(repo_id: str, destination: str | Path, revision: str = "mai
     info = api.model_info(repo_id=repo_id, revision=revision, files_metadata=True, securityStatus=True)
     sha = info.sha
     report = Report(target=f"https://huggingface.co/{repo_id}", revision=sha)
+    if scanner is not None:
+        report.metadata["policy"] = scanner.options.policy
     if not isinstance(sha, str) or not re.fullmatch(r"[a-fA-F0-9]{40,64}", sha):
         report.checks.append(Check("hub_revision", "fail", "Could not pin an immutable commit"))
         return report

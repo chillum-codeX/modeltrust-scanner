@@ -14,6 +14,22 @@ modeltrust scan ./candidate --mode fast --expected-manifest release/inventory.js
 
 Obtain the public key through a trusted channel. Missing, changed or extra files block verification. If the publisher bound a revision using `--revision`, supply the same revision for the local comparison.
 
+## Restricted Safetensors intake
+
+Install the `sign` extra and a trusted ClamAV executable with current signatures. Use a read-only snapshot and an independently obtained verification key. Run external tools in an isolated environment.
+
+```sh
+modeltrust scan ./candidate --policy safetensors-only --expected-manifest trusted/inventory.json --signature trusted/inventory.json.sig --public-key trusted/publisher.pem --out review
+```
+
+The `scan` and `hf` commands accept this policy. It allows Safetensors weights and supported text. It requires at least one Safetensors file, a verified signed inventory, an available ClamAV version and an OK result for each file. A scanned folder with code, a recognized custom loader declaration or a disallowed format is blocked by policy. This alone does not establish malicious intent. Dependency manifests and chat templates can require review.
+
+Using fast mode or disabling antivirus leaves required evidence missing. An incomplete scan returns exit 3 unless a block or invalid result takes precedence. Each report records the selected policy. The JSON field `summary.clamav_by_outcome` groups file counts and total file sizes by outcome. These sizes do not measure how many bytes ClamAV examined internally. This integration leaves files at or above 1 GiB unassessed by ClamAV even if hashing succeeds.
+
+When ClamAV reports an outdated database, the scanner marks the affected results unknown. Update the signatures and rescan. An explicit detection still blocks intake.
+
+Supply `--reference` only with a trusted baseline. It provides comparison data. The candidate still needs its own signature and antivirus results. The separate `--strict` option adds deep checks and requires a behavior run.
+
 ## Inspect a Hub revision
 
 ```sh

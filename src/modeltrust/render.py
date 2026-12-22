@@ -33,6 +33,10 @@ def markdown(r):
     d=r.to_dict()["summary"]
     lines=["# ModelTrust inspection","",md(r.target),"",f"**{r.decision.upper()}**  ·  {len(r.files)} files  ·  {len(r.findings)} findings",
            "",f"Required checks passed {d['required_passed']} / {d['required_checks']}",
+           "",f"Intake policy **{md(r.metadata.get('policy','default'))}**",
+           "", "ClamAV outcomes by file size. Bytes are the sizes of files in each group.",
+           "", "| Outcome | Files | Bytes |", "|---|---:|---:|",
+           *[f"| {key} | {count['files']} | {count['bytes']} |" for key,count in d['clamav_by_outcome'].items()],
            "", "Scope applies only to the inspected bytes and enabled checks. Hidden triggers can remain undetected.",
            "", "## Findings","","| Severity | Rule | File | Reason | Evidence |","|---|---|---|---|---|"]
     for x in r.findings:
@@ -96,6 +100,9 @@ table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{p
             "invalid":"Check the input path and confirm it contains model files.",
             "pass_in_scope":"Check that the selected scope matches your deployment policy."}[r.decision]
     page+="<p><strong>"+action+"</strong></p>"
+    page+="<p>Intake policy <strong>"+html(r.metadata.get("policy","default"))+"</strong></p>"
+    page+=section("ClamAV outcomes",["Result","Files","Combined file size in bytes"],
+                  ((key,count["files"],count["bytes"]) for key,count in summary["clamav_by_outcome"].items()))
     page+=section("Findings",["Severity","Rule","File","Reason","Evidence"],((x.severity,x.id,x.file,x.message,x.evidence) for x in r.findings))
     ref=r.metadata.get("reference",{})
     if ref.get("tensors_changed"):
